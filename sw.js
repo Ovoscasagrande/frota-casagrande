@@ -1,28 +1,50 @@
-const CACHE = 'fc-v5';
-const ASSETS = ['./', './index.html', './logo-branca.png', './icon-192.png', './icon-512.png', './favicon.png', './manifest.json'];
+/* ============================================================================
+   SERVICE WORKER DE DESREGISTRO
+   ----------------------------------------------------------------------------
+   Este arquivo NÃO guarda cache de nada. Ele existe com o mesmo nome (sw.js)
+   do service worker antigo porque é assim que o navegador o substitui: o
+   registro aponta para /sw.js, o navegador busca esse caminho, encontra este
+   código e o instala no lugar do antigo.
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
-});
+   Ao instalar, ele:
+     1. apaga todos os caches do app antigo;
+     2. se desregistra;
+     3. deixa de interceptar qualquer requisição.
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())
-  );
-});
+   Sem isso, o celular de quem já usou o app antigo continuaria servindo a
+   versão em cache — e a pessoa nunca cairia no app novo.
+   ========================================================================== */
 
-self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  // Supabase e CDNs: sempre rede
-  if (url.host !== location.host) return;
-  // casco do app: cache primeiro, atualizando em segundo plano
-  e.respondWith(
-    caches.match(e.request).then(hit => {
-      const fetchPromise = fetch(e.request).then(res => {
-        if (res.ok) caches.open(CACHE).then(c => c.put(e.request, res.clone()));
-        return res;
-      }).catch(() => hit);
-      return hit || fetchPromise;
+self.addEventListener('install', function (event) {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.keys().then(function (chaves) {
+      return Promise.all(chaves.map(function (k) {
+        return caches.delete(k).catch(function () {});
+      }));
     })
   );
 });
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil((async function () {
+    try {
+      const chaves = await caches.keys();
+      await Promise.all(chaves.map(function (k) {
+        return caches.delete(k).catch(function () {});
+      }));
+    } catch (e) {}
+
+    try {
+      await self.clients.claim();
+      const lista = await self.clients.matchAll({ type: 'window' });
+      lista.forEach(function (c) {
+        try { c.navigate('https://casagrande-empresas.vercel.app'); } catch (e) {}
+      });
+    } catch (e) {}
+
+    try { await self.registration.unregister(); } catch (e) {}
+  })());
+});
+
+/* Nenhum fetch handler: o navegador passa a ir direto na rede. */
